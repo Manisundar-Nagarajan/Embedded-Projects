@@ -1,0 +1,537 @@
+//SECURE VOTE: A DUAL PROTOCOL FRAMEWORK FOR RFID AUTHENTICATION AND NON-VOLATILE BALLOT STORAGE
+
+#include"lcd_header.h"
+#include<string.h>
+#include "i2c.h"
+
+#define sw1 4	  // TVK Button
+#define sw2 5	  // DMK Button
+#define sw3 6	  // ADMK Button
+#define sw4 7	  // RESULT Button
+#define buz 1<<24 //Invalid card Buzzer ON/OFF
+
+void UART_CONFIG(void);
+unsigned char UART_RX(void);
+void voting_section(void);
+void UART_tx(unsigned char );
+void UART_STR(unsigned char *);
+
+/**************3 functions are storing the vote count in the EEPROM(AT24C08)***********/
+void tvk_fun(char n)
+{
+	 start();
+	 write(0xa0);
+	 write(0x00);
+	 write(n);
+	 stop();
+	 delay(1000);
+}
+void dmk_fun(char n)
+{
+	start();
+	write(0xa0);
+	write(0x01);
+	write(n);
+	stop();
+	delay(1000);
+}
+void admk_fun(char n)
+{
+	start();
+	write(0xa0);
+    write(0x02);
+	write(n);
+	stop();
+    delay(1000);
+}
+
+/* **********Vote counters *************/
+unsigned char tvk = '0', dmk = '0', admk = '0';
+
+ 	/* Read from EEPROM all votes */
+unsigned int tvk_re,dmk_re,admk_re;
+
+/*****************Array is to read the RFID unique values***********/
+char s[20];
+
+int main()
+{
+    
+    unsigned char rxByte;
+    unsigned int i;
+
+    /* Voter flags (0 = not voted, 1 = voted) */
+unsigned int voted1 = 0, voted2 = 0, voted3 = 0, voted4 = 0;
+
+/***buzzer configuration****/
+	IODIR1|=buz;
+	IOSET1=buz;
+
+	/* configure the I2C,UART and LCD */
+    i2c_init();
+    UART_CONFIG();
+    LCD_INIT();
+
+	/* Display the Project Title */
+    LCD_CMD(0x80);
+    LCD_ROLLING_STRING("SECURE VOTE: A DUAL PROTOCOL FRAMEWORK FOR RFID AUTHENTICATION AND NON-VOLATILE BALLOT STORAGE");
+	  LCD_CMD(0x01);
+	  LCD_CMD(0xC0);
+    STRING("TAP CARD");
+
+/****to compare the existing RFID list with the new RFID which we tapped while voting*******/
+    while (1)
+    {
+
+        i = 0;
+
+        /*************** Read RFID ***************/	  
+        for(i=0;i<12;i++)
+        {
+            rxByte = UART_RX();
+			      s[i]=rxByte;
+		     }
+		     s[i]='\0';
+          
+		     LCD_CMD(0x01);
+
+        /*************** CARD 1 ***************/
+        if (strcmp(s, "0600680EE989") == 0)
+        {
+            if (voted1 == 1)
+            {
+				        LCD_CMD(0x01);
+                LCD_CMD(0xC0);
+                STRING("ALREADY VOTED");
+                delay(2000);
+            }
+            else
+            {
+                voted1 = 1;
+                voting_section();
+            }
+        }
+
+        /*************** CARD 2 ***************/
+        else if (strcmp(s, "060067882CC5") == 0)
+        {
+            if (voted2 == 1)
+            {
+				        LCD_CMD(0x01);
+                LCD_CMD(0xC0);
+                STRING("ALREADY VOTED");
+                delay(2000);
+            }
+            else
+            {
+                voted2 = 1;
+                voting_section();
+            }
+        }
+
+        /*************** CARD 3 ***************/
+        else if (strcmp(s, "060067D961D9") == 0)
+        {
+            if (voted3 == 1)
+            {
+				        LCD_CMD(0x01);
+                LCD_CMD(0xC0);
+                STRING("ALREADY VOTED");
+                delay(2000);
+            }
+            else
+            {
+                voted3 = 1;
+                voting_section();
+            }
+        }
+
+        /*************** CARD 4 ***************/
+        else if (strcmp(s, "05005351C6C1") == 0)
+        {
+            if (voted4 == 1)
+            {
+				        LCD_CMD(0x01);
+                LCD_CMD(0xC0);
+                STRING("ALREADY VOTED");
+                delay(2000);
+            }
+            else
+            {
+                voted4 = 1;
+                voting_section();
+            }
+        }
+
+    /*************this RFID is used to display the result***************/
+		 else if (strcmp(s, "0600682384C9") == 0)
+        {
+				        LCD_CMD(0x01);
+                voting_section();
+        }
+
+ /************To turn on the buzzer incase of invalid voters************/
+        else
+        {
+			      LCD_CMD(0x01);
+            LCD_CMD(0xC0);
+            STRING("INVALID CARD");
+			      IOCLR1=buz;
+			      delay(5000);
+			      IOSET1=buz;
+            delay(2000);
+        }
+
+        /* Return to Home Screen */
+        LCD_CMD(0x01);
+        LCD_CMD(0x80);
+        STRING("SECURE VOTE");
+        LCD_CMD(0xC0);
+        STRING("TAP CARD");
+       
+    }
+}
+
+/*************** VOTING SECTION ***************/		
+
+void voting_section()
+{
+   /*again checking for the ID value to display the result and to clear the data in EEPROM
+(this can be done by only one unique RFID holder Eg: Election commission)*/
+		  if (strcmp(s, "0600682384C9") == 0)
+	   	{
+			  LCD_CMD(0x01);
+		    LCD_CMD(0x80);
+			  STRING("PRESS sw4");
+			  while(1)
+        {
+			   if(((IOPIN0 >> sw4) & 1) == 0)
+       		 {
+			      tvk_re=((read(0x00))-'0'); 
+			      dmk_re=((read(0x01))-'0');
+			      admk_re=((read(0x02))-'0');
+
+            LCD_CMD(0x01);
+            LCD_CMD(0x80);
+            STRING("RESULT");
+
+            delay(1000);
+
+            LCD_CMD(0x01);
+            LCD_CMD(0x80);
+            STRING("TVK VOTES:");
+            LCD_CMD(0xC0);
+            INTEGER(tvk_re);
+            delay(2000);
+
+            LCD_CMD(0x01);
+            LCD_CMD(0x80);
+            STRING("DMK VOTES:");
+            LCD_CMD(0xC0);
+            INTEGER(dmk_re);
+            delay(2000);
+
+            LCD_CMD(0x01);
+            LCD_CMD(0x80);
+            STRING("ADMK VOTES:");
+            LCD_CMD(0xC0);
+            INTEGER(admk_re);
+            delay(2000);
+
+            LCD_CMD(0x01);
+            LCD_CMD(0x80);
+            STRING("WINNER:");
+
+            if((tvk_re > dmk_re) && (tvk_re > admk_re))
+			        {
+                STRING("TVK");
+				      }
+            else if((dmk_re > tvk_re) && (dmk_re > admk_re))
+		        	{
+                STRING("DMK");
+			        }
+            else if((admk_re > tvk_re) && (admk_re > dmk_re))
+			        {
+                STRING("ADMK");
+				      }
+
+            else
+			       {
+				         LCD_CMD(0x01);
+            	   LCD_CMD(0x80);
+                 STRING("RESULT-TIE");
+				     }
+
+            delay(3000);
+
+          while(((IOPIN0 >> sw4) & 1) == 0);
+			    tvk='0',dmk='0',admk='0';
+			    tvk_fun('0');
+			    dmk_fun('0');
+			    admk_fun('0');
+			    break;
+        }
+	  	}
+		}
+     else 
+			{
+			       LCD_CMD(0x01);
+             LCD_CMD(0x80);
+             STRING("SW1 SW2 SW3");
+             LCD_CMD(0xC0);
+             STRING("TVK DMK ADMK");
+			 while(1)
+        {
+			    if (((IOPIN0 >> sw1) & 1) == 0)
+            {
+                tvk++;
+                tvk_fun(tvk);
+                LCD_CMD(0x01);
+                LCD_CMD(0xC0);
+                STRING("VOTE TVK DONE");
+                delay(2000);
+                while (((IOPIN0 >> sw1) & 1) == 0);
+               break;
+             }
+
+            else if (((IOPIN0 >> sw2) & 1) == 0)
+            {
+                dmk++;
+                dmk_fun(dmk);
+                LCD_CMD(0x01);
+                LCD_CMD(0xC0);
+                STRING("VOTE DMK DONE");
+                delay(2000);
+                while (((IOPIN0 >> sw2) & 1) == 0);
+                break;
+            }
+
+            else if (((IOPIN0 >> sw3) & 1) == 0)
+            {
+                admk++;
+                admk_fun(admk);
+                LCD_CMD(0x01);
+                LCD_CMD(0xC0);
+                STRING("VOTE ADMK DONE");
+                delay(2000);
+                while (((IOPIN0 >> sw3) & 1) == 0);
+                break;
+            }
+			}
+       
+ 	 }
+}
+
+/************ UART Configuration **************/
+void UART_CONFIG(void)
+{
+	PINSEL0|=0X05;
+	U0LCR=0X83;
+	U0DLL=97;
+	U0DLM=0;
+	U0LCR=0X03;
+}
+
+/************ UART Recive Configuration **************/
+unsigned char UART_RX(void)
+{
+	while((U0LSR&1)==0);
+	return U0RBR;
+}
+
+/************ UART Transmit Configuration **************/
+void UART_tx(unsigned char ch)
+{
+	U0THR=ch;
+	while(((U0LSR>>5)&1)==0);
+}
+
+/************ UART String Configuration **************/
+void UART_STR(unsigned char *s)
+{
+	while(*s)
+	{
+		UART_tx(*s++);
+	}
+}
+
+
+
+/************LCD Header**************/
+
+// 4 pins LCD DRIVER PROGRAM
+#include<LPC21XX.H>
+#define RS 1<<14
+#define LCD 0xF<<8
+#define EN 1<<15
+
+void delay(int ms)
+{
+	T0PR=15000-1;
+	T0TCR=0X01;
+	while(T0TC<ms);
+	T0TCR=0X03;
+	T0TCR=0X00;
+}
+
+void LCD_INIT(void);
+void LCD_CMD(unsigned char);
+void LCD_DATA(unsigned char);
+void STRING(unsigned char *);
+void INTEGER(int);
+void LCD_FLOAT(float);
+void LCD_ROLLING_STRING(unsigned char *);
+
+void FLOAT(float f)
+{
+	int x=f;
+	INTEGER(x);
+	LCD_DATA('.');
+	f=(f-x)*10;
+	INTEGER(f);
+
+}
+void INTEGER(int n)
+{
+	unsigned char a[5];
+	signed char i=0;
+	if(n==0){
+		LCD_DATA('0');
+	}
+	else if(n<0){
+		LCD_DATA('-');
+		n=-n;
+	}
+	while(n>0)
+	{
+		a[i++]=n%10;
+		n=n/10;
+	}
+	for(--i;i>=0;i--)
+	{
+	 	LCD_DATA(a[i]+48);
+	}
+}
+void LCD_INIT(void)
+{
+	IODIR0 = LCD | RS | EN;
+	LCD_CMD(0x01);
+	LCD_CMD(0x02);
+	LCD_CMD(0x0c);
+	LCD_CMD(0x28);
+}
+void LCD_CMD(unsigned char cmd)
+{
+	IOCLR0 = LCD;
+	IOSET0 = ((cmd>>4)&0x0f)<<8;
+	IOCLR0 = RS;
+	IOSET0 = EN;
+	delay(2);
+	IOCLR0 = EN;
+
+	IOCLR0 = LCD;
+	IOSET0 = (cmd&0x0f)<<8;
+	IOCLR0 = RS;
+	IOSET0 = EN;
+	delay(2);
+	IOCLR0 = EN;
+}
+
+void LCD_DATA(unsigned char d)
+{
+	IOCLR0=LCD;
+	IOSET0=((d>>4)&0x0f)<<8;
+	IOSET0 = RS;
+	IOSET0 = EN;
+	delay(2);
+	IOCLR0 = EN;
+
+	IOCLR0=LCD;
+	IOSET0=(d&0x0f)<<8;
+	IOSET0 = RS;
+	IOSET0 = EN;
+	delay(2);
+	IOCLR0 = EN;
+}
+
+void STRING(unsigned char *s)
+{
+	while(*s)
+	{
+		LCD_DATA(*s++);
+	}
+}
+void LCD_ROLLING_STRING(unsigned char* s)
+{
+	int i,j,n;
+	
+		for(i=0;s[i];i++);
+		n=i;
+		
+		for(i=0;i<n;i++){
+			LCD_CMD(0X80);
+			for(j=0;j<16;j++){
+				LCD_DATA(s[(i+j)%n]);
+			}
+		delay(200);
+		}
+}
+
+
+/*******I2C header********/
+
+//I2C EEPROM Read/Write single byte Using LPC21xx with LCD Display
+#include<lpc21xx.h>
+
+void i2c_init(void);
+void start(void);	
+void stop(void);
+void write(char);
+char read(unsigned char);
+char ack(void);
+
+void i2c_init()
+{
+	PINSEL0 |=0x50; //Configures P0.2(SCL) and P0.3(SDA) pins for I2C function
+	I2SCLL=75;      //Sets low time of SCL clock
+	I2SCLH=75;      //Sets high time of SCL clock
+	I2CONSET=1<<6;  //Enables I2C interface (I2EN bit)
+}
+void start()
+{
+	 I2CONSET=1<<5;               //Sets STA bit-> generates START condition
+	 I2CONCLR=1<<3;               //Clears SI flag (allows I2C to proceed)
+	 while(((I2CONSET>>3)&1)==0); //Waits until SI flag is set
+	 I2CONCLR=1<<5;               //Clears START bit
+}
+void stop()
+{
+	I2CONSET=1<<4;  //Sets STO bit-> generates STOP condition
+	I2CONCLR=1<<3;  //Clears SI flag
+}
+void write(char x)
+{
+	I2DAT=x;                    //Loads data byte into I2C data register
+	I2CONCLR=1<<3;              //Clears SI flag to start transmission
+	while(((I2CONSET>>3)&1)==0);//Waits until SI flag is set
+}
+char read(unsigned char addr)
+{
+	char ch;     //Variable to store received data
+	start();     //Sends START condition
+	write(0xa0); //Sends EEPROM address in write mode
+	write(addr); //Sends memory location address
+	start();     //Sends repeated START
+	write(0xa1); //Sends EEPROM address in read mode
+	ch=ack();    //Reads data and sends ACK
+	return ch;   //Returns received byte
+}
+char ack()
+{
+	char ch;
+	I2CONSET=1<<2;               //Enable Asset Acknowledge bit
+	I2CONCLR=1<<3;               //Clears SI flag
+	while(((I2CONSET>>3)&1)==0); //Waits for data reception
+	ch=I2DAT;                    //Reads received byte from I2C data register
+	return ch;                   //Returns data
+}
